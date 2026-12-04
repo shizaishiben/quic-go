@@ -60,7 +60,8 @@ type ClientConn struct {
 	// If the Transport requests gzip on its own and gets a gzipped response, it's transparently
 	// decoded in the Response.Body.
 	// However, if the user explicitly requested gzip it is not automatically uncompressed.
-	disableCompression bool
+	disableCompression          bool
+	disableExtendedConnectCheck bool
 
 	streamMx     sync.Mutex
 	maxStreamID  quic.StreamID // set once a GOAWAY frame is received
@@ -81,6 +82,7 @@ func newClientConn(
 	additionalSettings map[uint64]uint64,
 	maxResponseHeaderBytes int,
 	disableCompression bool,
+	disableExtendedConnectCheck bool,
 	logger *slog.Logger,
 ) *ClientConn {
 	var qlogger qlogwriter.Recorder
@@ -88,12 +90,13 @@ func newClientConn(
 		qlogger = qlogTrace.AddProducer()
 	}
 	c := &ClientConn{
-		conn:               conn,
-		additionalSettings: additionalSettings,
-		disableCompression: disableCompression,
-		maxStreamID:        invalidStreamID,
-		logger:             logger,
-		qlogger:            qlogger,
+		conn:                        conn,
+		additionalSettings:          additionalSettings,
+		disableCompression:          disableCompression,
+		disableExtendedConnectCheck: disableExtendedConnectCheck,
+		maxStreamID:                 invalidStreamID,
+		logger:                      logger,
+		qlogger:                     qlogger,
 	}
 	c.goAwayCtx, c.goAwayCancel = context.WithCancel(context.Background())
 	if maxResponseHeaderBytes <= 0 {
@@ -167,6 +170,7 @@ func (c *ClientConn) openRequestStream(ctx context.Context, reqDone chan<- struc
 		c.requestWriter,
 		reqDone,
 		c.disableCompression,
+		c.disableExtendedConnectCheck,
 	), nil
 }
 
@@ -269,7 +273,7 @@ func (c *ClientConn) roundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	// Don't open a stream for an Extended CONNECT request the server didn't enable.
-	if isExtendedConnectRequest(req) {
+	if !c.disableExtendedConnectCheck && isExtendedConnectRequest(req) {
 		if err := c.rawConn.WaitForExtendedConnect(req.Context()); err != nil {
 			return nil, err
 		}

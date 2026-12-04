@@ -111,6 +111,10 @@ type Transport struct {
 	// However, if the user explicitly requested gzip it is not automatically uncompressed.
 	DisableCompression bool
 
+	// DisableExtendedConnectCheck, if true, allows sending Extended CONNECT requests even if
+	// the server did not advertise SETTINGS_ENABLE_CONNECT_PROTOCOL in its HTTP/3 SETTINGS.
+	DisableExtendedConnectCheck bool
+
 	Logger *slog.Logger
 
 	mutex sync.Mutex
@@ -148,6 +152,7 @@ func (t *Transport) init() error {
 				t.AdditionalSettings,
 				t.MaxResponseHeaderBytes,
 				t.DisableCompression,
+				t.DisableExtendedConnectCheck,
 				t.Logger,
 			)
 		}
@@ -457,6 +462,7 @@ func (t *Transport) NewClientConn(conn *quic.Conn) *ClientConn {
 		t.AdditionalSettings,
 		t.MaxResponseHeaderBytes,
 		t.DisableCompression,
+		t.DisableExtendedConnectCheck,
 		t.Logger,
 	)
 	go func() {
@@ -483,6 +489,7 @@ func (t *Transport) NewRawClientConn(conn *quic.Conn) *RawClientConn {
 			t.AdditionalSettings,
 			t.MaxResponseHeaderBytes,
 			t.DisableCompression,
+			t.DisableExtendedConnectCheck,
 			t.Logger,
 		),
 	}

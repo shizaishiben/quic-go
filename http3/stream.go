@@ -462,8 +462,9 @@ type RequestStream struct {
 	responseBody io.ReadCloser // set by ReadResponse
 
 	requestWriter      *requestWriter
-	reqDone            chan<- struct{}
-	disableCompression bool
+	reqDone                     chan<- struct{}
+	disableCompression          bool
+	disableExtendedConnectCheck bool
 
 	sentRequest   bool
 	requestedGzip bool
@@ -477,13 +478,15 @@ func newRequestStream(
 	requestWriter *requestWriter,
 	reqDone chan<- struct{},
 	disableCompression bool,
+	disableExtendedConnectCheck bool,
 ) *RequestStream {
 	return &RequestStream{
-		str:                str,
-		conn:               conn,
-		requestWriter:      requestWriter,
-		reqDone:            reqDone,
-		disableCompression: disableCompression,
+		str:                         str,
+		conn:                        conn,
+		requestWriter:               requestWriter,
+		reqDone:                     reqDone,
+		disableCompression:          disableCompression,
+		disableExtendedConnectCheck: disableExtendedConnectCheck,
 	}
 }
 
@@ -614,7 +617,7 @@ func (s *RequestStream) sendRequestHeader(req *http.Request) error {
 		return errors.New("http3: invalid duplicate use of RequestStream.SendRequestHeader")
 	}
 	// RFC 8441, Section 3 allows Extended CONNECT only once the server's SETTINGS enabled it.
-	if isExtendedConnectRequest(req) {
+	if !s.disableExtendedConnectCheck && isExtendedConnectRequest(req) {
 		if err := s.conn.WaitForExtendedConnect(s.str.Context()); err != nil {
 			return maybeReplaceError(err)
 		}
