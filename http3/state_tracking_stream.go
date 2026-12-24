@@ -7,9 +7,10 @@ import (
 	"sync"
 
 	"github.com/sagernet/quic-go"
+	"github.com/sagernet/quic-go/internal/utils/ringbuffer"
 )
 
-const streamDatagramQueueLen = 32
+const streamDatagramQueueLen = 512
 
 // stateTrackingStream is an implementation of quic.Stream that delegates
 // to an underlying stream
@@ -23,7 +24,7 @@ type stateTrackingStream struct {
 
 	sendDatagram func([]byte, bool) error
 	hasData      chan struct{}
-	queue        [][]byte // TODO: use a ring buffer
+	queue        ringbuffer.RingBuffer[[]byte]
 
 	mx                sync.Mutex
 	sendStreamDone    bool
@@ -146,8 +147,8 @@ func (s *stateTrackingStream) signalHasDatagram() {
 func (s *stateTrackingStream) RejectDatagrams() {
 	s.mx.Lock()
 	s.datagramsRejected = true
-	rcvdDatagram := len(s.queue) > 0
-	s.queue = nil
+	rcvdDatagram := !s.queue.Empty()
+	s.queue = ringbuffer.RingBuffer[[]byte]{}
 	s.mx.Unlock()
 
 	if rcvdDatagram {
@@ -181,10 +182,10 @@ func (s *stateTrackingStream) enqueueDatagram(data []byte) {
 	if s.recvErr != nil {
 		return
 	}
-	if len(s.queue) >= streamDatagramQueueLen {
+	if s.queue.Len() >= streamDatagramQueueLen {
 		return
 	}
-	s.queue = append(s.queue, data)
+	s.queue.PushBack(data)
 	s.signalHasDatagram()
 }
 
@@ -194,9 +195,8 @@ func (s *stateTrackingStream) ReceiveDatagram(ctx context.Context) ([]byte, erro
 	}
 start:
 	s.mx.Lock()
-	if len(s.queue) > 0 {
-		data := s.queue[0]
-		s.queue = s.queue[1:]
+	if !s.queue.Empty() {
+		data := s.queue.PopFront()
 		s.mx.Unlock()
 		return data, nil
 	}
